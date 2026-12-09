@@ -141,4 +141,4 @@ Each review should leave the next one better and no slower. The results log is `
 
 The weekly miss-check runs `python3 <this folder>/misses.py`, which lists people's comments on reviewed PRs beside what the reviewers found there, so a miss gets logged and learned from even when nobody mentions it.
 
-Then sync the user's copy of their skills, if they keep one.
+Then sync the user's copy of their skills, if they keep one, committing only this skill's folder, so nobody else's work in progress goes out with it.
