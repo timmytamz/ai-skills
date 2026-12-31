@@ -18,6 +18,7 @@ import math
 import re
 import subprocess
 import sys
+import textwrap
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
@@ -396,11 +397,19 @@ def esc(text):
     return html.escape(str(text), quote=True)
 
 
-def code_figure(path, start, lines, anchor):
-    """Numbered lines of one file with the line that matters highlighted."""
-    rows = "".join(f'<div class="ln{" at" if start + i == anchor else ""}"><i>{start + i}</i><span>{esc(text)}</span></div>'
-                   for i, text in enumerate(lines))
-    return f'<figure class="code"><figcaption>{esc(path.rsplit("/", 1)[-1])}</figcaption><pre>{rows}</pre></figure>'
+def source(path, start, lines, notes=()):
+    """Numbered source lines, coloured by the page's highlighter. `notes` holds the lines that matter; a dict also says something under each."""
+    language = LANGUAGES.get(Path(path).suffix, "plaintext")
+    rows = ""
+    for number, text in enumerate(textwrap.dedent("\n".join(lines)).split("\n"), start):
+        rows += f'<div class="ln{" at" if number in notes else ""}"><i>{number}</i><code class="language-{language}">{esc(text)}</code></div>'
+        if isinstance(notes, dict) and number in notes:
+            rows += f'<p class="told">{notes[number]}</p>'
+    return f'<div class="src">{rows}</div>'
+
+
+def code_figure(path, start, lines, notes):
+    return f'<figure class="code"><figcaption>{esc(Path(path).name)}</figcaption>{source(path, start, lines, notes)}</figure>'
 
 
 def picture(v):
@@ -821,7 +830,7 @@ class Tour:
             ref = code_ref(self.meta, self.files, f'{match.group("path")}:{max(1, anchor - around)}-{anchor + around}')
         except (PlanError, SystemExit):
             return ""
-        return code_figure(ref["path"], ref["start"], ref["lines"], anchor)
+        return code_figure(ref["path"], ref["start"], ref["lines"], [anchor])
 
     def real_link(self, link, where):
         if not link:
