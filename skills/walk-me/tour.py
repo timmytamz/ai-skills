@@ -713,7 +713,7 @@ class Tour:
                 "kicker": f'<span class="tier">{esc(f["tier"])}</span> · {i + 1} of {len(findings)}',
                 "title": f["what"], "says": f.get("why"), "analogy": f.get("analogy"),
                 "rows": [("Example", f.get("example")), ("Fix", f.get("fix")), ("At stake", f.get("stake"))],
-                "at": f.get("at"), "link": f.get("link"), "tier": f["tier"]}, f"findings[{i}]", kicker_html=True))
+                "visual": f.get("visual"), "at": f.get("at"), "link": f.get("link"), "tier": f["tier"]}, f"findings[{i}]", kicker_html=True))
         if review.get("questions"):
             slides.append(self.slide({"kicker": "Still waiting on the author", "title": review.get("questionsTitle", "Open questions"),
                                       "items": [q["question"] for q in review["questions"]]}, "questions"))
@@ -748,7 +748,51 @@ class Tour:
                 + (f'<p class="analogy">{inline(s["analogy"])}</p>' if s.get("analogy") else "")
                 + (f'<ul class="items">{items}</ul>' if items else "") + rows
                 + (f'<p class="row"><b>Example</b> {inline(s["example"])}</p>' if s.get("example") else "")
+                + self.visual(s.get("visual"), where) + (self.code_window(s["at"]) if s.get("at") else "")
                 + extra + (f'<div class="actions">{links}</div>' if links else "") + "</section>")
+
+    def code_window(self, at, around=2):
+        """The anchor line with a couple of lines either side, so the reader sees the code without clicking."""
+        match = re.fullmatch(r"(?P<path>.+?):(?P<line>\d+)", at.strip())
+        if not match:
+            return ""
+        anchor = int(match.group("line"))
+        try:
+            ref = code_ref(self.meta, self.files, f'{match.group("path")}:{max(1, anchor - around)}-{anchor + around}')
+        except (PlanError, SystemExit):
+            return ""
+        rows = "".join(f'<div class="ln{" at" if ref["start"] + i == anchor else ""}"><i>{ref["start"] + i}</i><span>{esc(text)}</span></div>'
+                       for i, text in enumerate(ref["lines"]))
+        return f'<figure class="code"><figcaption>{esc(ref["path"].rsplit("/", 1)[-1])}</figcaption><pre>{rows}</pre></figure>'
+
+    def visual(self, v, where):
+        """A small picture of the evidence: bars to compare amounts, a timeline of dated amounts, or a mock of the screen."""
+        if not v:
+            return ""
+        if isinstance(v, list):
+            return "".join(self.visual(one, f"{where}[{i}]") for i, one in enumerate(v))
+        title = f'<figcaption>{inline(v["title"])}</figcaption>' if v.get("title") else ""
+        kind = v.get("kind")
+        if kind == "bars":
+            top = max([b["amount"] for b in v["bars"]] + [v["limit"]["amount"] if v.get("limit") else 0]) or 1
+            limit = (f'<div class="limit" style="left:{100 * v["limit"]["amount"] / top:.1f}%"><span>{inline(v["limit"]["label"])}</span></div>'
+                     if v.get("limit") else "")
+            bars = "".join(f'<div class="bar tone-{esc(b.get("tone", "plain"))}"><p>{inline(b["label"])}</p>'
+                           f'<div class="track"><div class="fill" style="width:{100 * b["amount"] / top:.1f}%"></div>{limit}</div>'
+                           f'<p class="val">{inline(b.get("value") or "${:,.0f}".format(b["amount"]))}</p></div>' for b in v["bars"])
+            return f'<figure class="vis bars">{title}{bars}</figure>'
+        if kind == "timeline":
+            top = max(p["amount"] for p in v["points"]) or 1
+            points = "".join(f'<div class="pt tone-{esc(p.get("tone", "plain"))}"><div class="col" style="height:{max(8, 64 * p["amount"] / top):.0f}px"></div>'
+                             f'<p>{inline(p["label"])}</p></div>' for p in v["points"])
+            legend = "".join(f'<span class="key tone-{esc(k["tone"])}">{inline(k["label"])}</span>' for k in v.get("legend", []))
+            return f'<figure class="vis timeline">{title}<div class="pts">{points}</div><p class="legend">{legend}</p></figure>'
+        if kind == "mock":
+            rows = "".join(f'<div class="mrow tone-{esc(r.get("tone", "plain"))}">{inline(r["text"])}'
+                           + (f'<span class="note">{inline(r["note"])}</span>' if r.get("note") else "") + "</div>" for r in v["rows"])
+            return f'<figure class="vis mock">{title}<div class="screen">{rows}</div></figure>'
+        self.warnings.append(f"{where}.visual has unknown kind '{kind}'")
+        return ""
 
     def real_link(self, link, where):
         if not link:

@@ -15,6 +15,15 @@ The page is a slideshow, one bite per slide, because a wall of text loses the re
 - **`verdict`**: the last slide, `{title, says}`. Approve or not, and why, in two sentences.
 - **`clean`** and **`dropped`** fold away under the verdict, each at most 10 words. `score` goes there too.
 
+Show the evidence on the slide so the reader never has to click (Tim, 31 Dec 2026: "instead of relying on the links i want you to add them into here as visuals so i dont even need to click"):
+
+- Every finding's `at` shows that line of code with two lines either side, so point `at` at the line that causes the problem.
+- Any slide takes a `visual`, or a list of them. Draw the real record's data, not a description of it.
+  1. `bars`: compare amounts, `{kind, title, bars: [{label, amount, tone, value}], limit: {amount, label}}`. Use it for "pays now against offered", or "owed against the limit".
+  2. `timeline`: dated amounts, `{kind, title, points: [{label, amount, tone}], legend: [{label, tone}]}`. Tone `out` hatches what the code leaves out.
+  3. `mock`: what staff see on screen, `{kind, title, rows: [{text, tone, note}]}`. Tone `bad` outlines the row that's wrong, and `label` is a heading.
+- Tones are `plain`, `good`, `warn`, `bad` and `out`. Links stay as small buttons under the picture.
+
 A slide's `says` is at most 36 words, in sentences of at most 12. `tour.py` warns when a slide runs over; fix every warning before saving.
 
 ## Words
