@@ -1,10 +1,12 @@
 ---
 name: walk-me
-description: Walk the user through a PR that is too big to follow or in code they have never seen. Starts with a TL;DR, teaches the few ideas they need in very plain words with tiny examples, says who the change affects, then publishes a page that shows each chapter's key lines first, with diagrams and the stack the PR could have been, and walks it with them one step at a time. Runs review-it's two reviewers alongside, shows what they found, and carries what survives into /review-it. Use when asked to walk through, guide through or explain a PR, when a PR is too long to follow, when asked to review code the user has no context on, or to catch the user up on an area.
-argument-hint: "[PR number or URL]"
+description: Teach the user anything step by step, as a short slideshow with pictures, real code and quick check questions, or walk them through a PR that is too big to follow or in code they have never seen. A PR walk starts with a TL;DR, teaches the few ideas they need in very plain words with tiny examples, says who the change affects, then publishes a page that shows each chapter's key lines first, with diagrams and the stack the PR could have been, and walks it with them one step at a time. Runs review-it's two reviewers alongside, shows what they found, and carries what survives into /review-it. Use when asked "teach me X" or to explain how something works step by step, to walk through, guide through or explain a PR, when a PR is too long to follow, when asked to review code the user has no context on, or to catch the user up on an area.
+argument-hint: "[PR number or URL, or a topic to teach]"
 ---
 
 # Walk me
+
+**A topic rather than a PR**, such as "teach me how refunds work": follow [teach.md](teach.md) with the rules under "Teach simply", and skip the rest of this page.
 
 The user should finish able to review the PR, and to pick up the next change in the area faster. So the TL;DR comes first, then the ideas, simplest first, then the code, a few key lines at a time.
 

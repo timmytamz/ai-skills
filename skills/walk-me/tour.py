@@ -5,9 +5,10 @@
     tour.py history <pr> [path ...]          the last year of merged work on the PR's files, and who knows them
     tour.py build <pr> <plan.json> <out.html>
     tour.py review <pr> <review.json> <out.html> [ask-url]   review-it's review as slides; ask-url is where ask.py serves them
+    tour.py teach <lesson.json> <out.html> [ask-url]         any topic as slides, with code quoted from the checkout's commit
 
-Run inside a checkout of the repository. Needs `gh`; fetches the PR's base and head commits if missing.
-The plan format is in plan.md beside this file.
+Run inside a checkout of the repository. All but `teach` need `gh`, and fetch the PR's base and head commits if missing.
+The plan format is in plan.md beside this file, and the lesson format in teach.md.
 """
 import base64
 import functools
@@ -51,6 +52,8 @@ LESSON_LIMITS = {"pitch": 15, "steps": 10, "says": 12, "example": 12}
 # A review finding is one bite: each part fits on a line
 FINDING_LIMITS = {"what": 12, "example": 12, "fix": 6, "stake": 8}
 SLIDE_SAYS_LIMIT = 36
+SLIDE_TITLE_LIMIT = 12
+TEACH_SLIDES_LIMIT = 8
 # A Real example button links only to a host listed in link_hosts.txt beside this script, so a link planted in the change under review cannot reach the page
 HOSTS_FILE = Path(__file__).with_name("link_hosts.txt")
 ADMIN_HOSTS = tuple(HOSTS_FILE.read_text().split()) if HOSTS_FILE.exists() else ()
@@ -455,6 +458,14 @@ def flow(v):
     return '<ol class="steps">' + "".join(f'<li class="mrow {tone(r)}">{noted(r)}</li>' for r in v["rows"]) + "</ol>"
 
 
+def check(c, where):
+    """One question to try before moving on. The page says why once the reader has picked."""
+    if not 0 <= c["answer"] < len(c["options"]):
+        raise PlanError(f"{where}.check.answer must be the position of an option, counting from 0")
+    options = "".join(f'<button type="button">{inline(option)}</button>' for option in c["options"])
+    return f'<div class="check" data-answer="{int(c["answer"])}"><p>{inline(c["question"])}</p><div>{options}</div><p class="why" hidden>{inline(c["why"])}</p></div>'
+
+
 PICTURES = {"bars": bars, "timeline": timeline, "mock": mock, "flow": flow}
 
 
@@ -794,9 +805,22 @@ class Tour:
         m = self.meta
         body = (f'<p class="eyebrow"><a href="{esc(m["url"])}">{esc(m["repo"])} #{m["number"]}</a> · {esc(m["author"]["login"])}'
                 f' · built from <code>{m["headRefOid"][:10]}</code></p>' + "".join(slides))
-        template = (HERE / "slides.html").read_text()
-        data = {"head": m["headRefOid"], "title": m["title"], "askUrl": ask_url, "review": review}
-        return (template.replace("<!--TITLE-->", esc(f"PR {m['number']} review")).replace("/*DATA*/", script_json(data))
+        return self.slideshow(f"PR {m['number']} review", body, {"title": f"Pull request: {m['title']}", "askUrl": ask_url, "review": review})
+
+    def teach_html(self, lesson, ask_url=""):
+        slides = lesson["slides"]
+        if len(slides) > TEACH_SLIDES_LIMIT:
+            self.warnings.append(f"{len(slides)} slides, limit {TEACH_SLIDES_LIMIT}: teach less, or split the lesson")
+        for i, s in enumerate(slides):
+            if len(s["title"].split()) > SLIDE_TITLE_LIMIT:
+                self.warnings.append(f"slides[{i}].title is over {SLIDE_TITLE_LIMIT} words")
+        body = f'<p class="eyebrow">{esc(lesson["title"])}</p>' + "".join(self.slide(s, f"slides[{i}]") for i, s in enumerate(slides))
+        return self.slideshow(lesson["title"], body, {"title": f"Lesson: {lesson['title']}", "askUrl": ask_url, "lesson": lesson})
+
+    def slideshow(self, name, body, data):
+        """The slides in their page, with what ask.py needs to answer questions about them."""
+        return ((HERE / "slides.html").read_text().replace("<!--TITLE-->", esc(name))
+                .replace("/*DATA*/", script_json({"head": self.meta["headRefOid"], **data}))
                 .replace("<!--BODY-->", body))
 
     def slide(self, s, where, kicker_html=False, extra=""):
@@ -818,7 +842,7 @@ class Tour:
                 + (f'<ul class="items">{items}</ul>' if items else "") + rows
                 + (f'<p class="row"><b>Example</b> {inline(s["example"])}</p>' if s.get("example") else "")
                 + (picture(s["visual"]) if s.get("visual") else "") + (self.code_window(s["at"]) if s.get("at") else "")
-                + extra + (f'<div class="actions">{links}</div>' if links else "") + "</section>")
+                + (self.told_code(s["code"]) if s.get("code") else "") + (check(s["check"], where) if s.get("check") else "") + extra + (f'<div class="actions">{links}</div>' if links else "") + "</section>")
 
     def code_window(self, at, around=2):
         """The anchor line with a couple of lines either side, so the reader sees the code without clicking."""
@@ -831,6 +855,15 @@ class Tour:
         except (PlanError, SystemExit):
             return ""
         return code_figure(ref["path"], ref["start"], ref["lines"], [anchor])
+
+    def told_code(self, code):
+        """Lines of code with a plain-words note under the ones that matter."""
+        ref = code_ref(self.meta, self.files, code["at"])
+        notes = {int(line): inline(says) for line, says in code["notes"].items()}
+        outside = [line for line in notes if not ref["start"] <= line <= ref["end"]]
+        if outside:
+            raise PlanError(f"'{code['at']}': notes on lines {outside} are outside it")
+        return code_figure(ref["path"], ref["start"], ref["lines"], notes)
 
     def real_link(self, link, where):
         if not link:
@@ -1310,7 +1343,22 @@ def history(meta, files, paths):
         print("Feature docs that may cover it: " + ", ".join(related[:8]))
 
 
+def teach(lesson_path, out, ask_url=""):
+    tour = Tour({"headRefOid": run("git", "rev-parse", "HEAD").strip()}, [], {}, lesson_path.parent, walk=False)
+    try:
+        page = tour.teach_html(json.loads(lesson_path.read_text()), ask_url)
+    except PlanError as error:
+        raise SystemExit(f"Lesson error: {error}")
+    out.write_text(page)
+    print(f"Wrote {out} ({len(page) // 1024} KB) from commit {tour.meta['headRefOid'][:10]}")
+    for warning in tour.warnings:
+        print(f"  ! {warning}")
+
+
 def main(argv):
+    if argv[:1] == ["teach"] and len(argv) in (3, 4):
+        teach(Path(argv[1]), Path(argv[2]), *argv[3:])
+        return
     if len(argv) < 2 or argv[0] not in ("hunks", "history", "build", "review") or (argv[0] == "build" and len(argv) != 4) or (argv[0] == "review" and len(argv) not in (4, 5)):
         raise SystemExit(__doc__)
     meta = pr_meta(argv[1])
