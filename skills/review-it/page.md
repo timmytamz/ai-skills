@@ -22,7 +22,10 @@ Show the evidence on the slide so the reader never has to click (Tim, 31 Dec 202
   1. `bars`: compare amounts, `{kind, title, bars: [{label, amount, tone, value}], limit: {amount, label}}`. Use it for "pays now against offered", or "owed against the limit".
   2. `timeline`: dated amounts, `{kind, title, points: [{label, amount, tone}], legend: [{label, tone}]}`. Tone `out` hatches what the code leaves out.
   3. `mock`: what staff see on screen, `{kind, title, rows: [{text, tone, note}]}`. Tone `bad` outlines the row that's wrong, and `label` is a heading.
+  4. `flow`: steps in order, with the same `rows` as `mock`.
 - Tones are `plain`, `good`, `warn`, `bad` and `out`. Links stay as small buttons under the picture.
+
+Let the reader ask. `../walk-me/ask.py <pages-dir> <repo-checkout> [port]` serves the slides with a question box under each one, and answers with the same pictures plus the line of code. Build the page with its address as the last argument, `tour.py review <n> review.json out.html <address>/<page>`, so a copy shown elsewhere links each slide to its question box. Share the port only behind a sign-in.
 
 A slide's `says` is at most 36 words, in sentences of at most 12. `tour.py` warns when a slide runs over; fix every warning before saving.
 

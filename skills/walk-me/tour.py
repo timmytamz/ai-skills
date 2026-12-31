@@ -4,7 +4,7 @@
     tour.py hunks <pr>                       list the diff's hunks and declarations, to plan chapters from
     tour.py history <pr> [path ...]          the last year of merged work on the PR's files, and who knows them
     tour.py build <pr> <plan.json> <out.html>
-    tour.py review <pr> <review.json> <out.html>   review-it's review on a page of its own
+    tour.py review <pr> <review.json> <out.html> [ask-url]   review-it's review as slides; ask-url is where ask.py serves them
 
 Run inside a checkout of the repository. Needs `gh`; fetches the PR's base and head commits if missing.
 The plan format is in plan.md beside this file.
@@ -387,8 +387,66 @@ def code_ref(meta, files, at):
     return {"file": f, "path": path, "oid": oid, "old": old, "start": a, "end": b, "lines": lines[a - 1:b]}
 
 
+def script_json(data):
+    """JSON that cannot close the script tag it sits in."""
+    return json.dumps(data).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
 def esc(text):
     return html.escape(str(text), quote=True)
+
+
+def code_figure(path, start, lines, anchor):
+    """Numbered lines of one file with the line that matters highlighted."""
+    rows = "".join(f'<div class="ln{" at" if start + i == anchor else ""}"><i>{start + i}</i><span>{esc(text)}</span></div>'
+                   for i, text in enumerate(lines))
+    return f'<figure class="code"><figcaption>{esc(path.rsplit("/", 1)[-1])}</figcaption><pre>{rows}</pre></figure>'
+
+
+def picture(v):
+    """The evidence drawn small: bars compare amounts, a timeline shows dated amounts, a mock shows the screen, a flow shows steps."""
+    if isinstance(v, list):
+        return "".join(picture(one) for one in v)
+    if v["kind"] not in PICTURES:
+        raise PlanError(f"unknown picture '{v['kind']}'; use {', '.join(PICTURES)}")
+    title = f'<figcaption>{inline(v["title"])}</figcaption>' if v.get("title") else ""
+    return f'<figure class="vis {v["kind"]}">{title}{PICTURES[v["kind"]](v)}</figure>'
+
+
+def tone(part):
+    return f'tone-{esc(part.get("tone", "plain"))}'
+
+
+def bars(v):
+    limit = v.get("limit")
+    top = max([b["amount"] for b in v["bars"]] + ([limit["amount"]] if limit else [])) or 1
+    line = f'<div class="limit" style="left:{100 * limit["amount"] / top:.1f}%"><span>{inline(limit["label"])}</span></div>' if limit else ""
+    return "".join(f'<div class="bar {tone(b)}"><p>{inline(b["label"])}</p>'
+                   f'<div class="track"><div class="fill" style="width:{100 * b["amount"] / top:.1f}%"></div>{line}</div>'
+                   f'<p class="val">{inline(b.get("value") or "${:,.0f}".format(b["amount"]))}</p></div>' for b in v["bars"])
+
+
+def timeline(v):
+    top = max(p["amount"] for p in v["points"]) or 1
+    points = "".join(f'<div class="pt {tone(p)}"><div class="col" style="height:{max(8, 64 * p["amount"] / top):.0f}px"></div>'
+                     f'<p>{inline(p["label"])}</p></div>' for p in v["points"])
+    legend = "".join(f'<span class="key {tone(k)}">{inline(k["label"])}</span>' for k in v.get("legend", []))
+    return f'<div class="pts">{points}</div>' + (f'<p class="legend">{legend}</p>' if legend else "")
+
+
+def noted(row):
+    return inline(row["text"]) + (f'<span class="note">{inline(row["note"])}</span>' if row.get("note") else "")
+
+
+def mock(v):
+    return '<div class="screen">' + "".join(f'<div class="mrow {tone(r)}">{noted(r)}</div>' for r in v["rows"]) + "</div>"
+
+
+def flow(v):
+    return '<ol class="steps">' + "".join(f'<li class="mrow {tone(r)}">{noted(r)}</li>' for r in v["rows"]) + "</ol>"
+
+
+PICTURES = {"bars": bars, "timeline": timeline, "mock": mock, "flow": flow}
 
 
 def inline(text):
@@ -700,7 +758,7 @@ class Tour:
             self.split_section() + self.map() + self.more() + self.footer() + "</main></div>"
         return self.page(self.plan.get("title") or f"#{self.meta['number']} walkthrough", body)
 
-    def review_html(self):
+    def review_html(self, ask_url=""):
         """review-it's review as a slideshow: the story first, for a reader with no context, then one slide per finding."""
         review = self.review or {}
         slides = [self.slide(s, f"story[{i}]") for i, s in enumerate(review.get("story", []))]
@@ -728,7 +786,9 @@ class Tour:
         body = (f'<p class="eyebrow"><a href="{esc(m["url"])}">{esc(m["repo"])} #{m["number"]}</a> · {esc(m["author"]["login"])}'
                 f' · built from <code>{m["headRefOid"][:10]}</code></p>' + "".join(slides))
         template = (HERE / "slides.html").read_text()
-        return template.replace("<!--TITLE-->", esc(f"PR {m['number']} review")).replace("<!--BODY-->", body)
+        data = {"head": m["headRefOid"], "title": m["title"], "askUrl": ask_url, "review": review}
+        return (template.replace("<!--TITLE-->", esc(f"PR {m['number']} review")).replace("/*DATA*/", script_json(data))
+                .replace("<!--BODY-->", body))
 
     def slide(self, s, where, kicker_html=False, extra=""):
         """One bite: a title, at most three short sentences, an everyday comparison, and the evidence links."""
@@ -748,7 +808,7 @@ class Tour:
                 + (f'<p class="analogy">{inline(s["analogy"])}</p>' if s.get("analogy") else "")
                 + (f'<ul class="items">{items}</ul>' if items else "") + rows
                 + (f'<p class="row"><b>Example</b> {inline(s["example"])}</p>' if s.get("example") else "")
-                + self.visual(s.get("visual"), where) + (self.code_window(s["at"]) if s.get("at") else "")
+                + (picture(s["visual"]) if s.get("visual") else "") + (self.code_window(s["at"]) if s.get("at") else "")
                 + extra + (f'<div class="actions">{links}</div>' if links else "") + "</section>")
 
     def code_window(self, at, around=2):
@@ -761,38 +821,7 @@ class Tour:
             ref = code_ref(self.meta, self.files, f'{match.group("path")}:{max(1, anchor - around)}-{anchor + around}')
         except (PlanError, SystemExit):
             return ""
-        rows = "".join(f'<div class="ln{" at" if ref["start"] + i == anchor else ""}"><i>{ref["start"] + i}</i><span>{esc(text)}</span></div>'
-                       for i, text in enumerate(ref["lines"]))
-        return f'<figure class="code"><figcaption>{esc(ref["path"].rsplit("/", 1)[-1])}</figcaption><pre>{rows}</pre></figure>'
-
-    def visual(self, v, where):
-        """A small picture of the evidence: bars to compare amounts, a timeline of dated amounts, or a mock of the screen."""
-        if not v:
-            return ""
-        if isinstance(v, list):
-            return "".join(self.visual(one, f"{where}[{i}]") for i, one in enumerate(v))
-        title = f'<figcaption>{inline(v["title"])}</figcaption>' if v.get("title") else ""
-        kind = v.get("kind")
-        if kind == "bars":
-            top = max([b["amount"] for b in v["bars"]] + [v["limit"]["amount"] if v.get("limit") else 0]) or 1
-            limit = (f'<div class="limit" style="left:{100 * v["limit"]["amount"] / top:.1f}%"><span>{inline(v["limit"]["label"])}</span></div>'
-                     if v.get("limit") else "")
-            bars = "".join(f'<div class="bar tone-{esc(b.get("tone", "plain"))}"><p>{inline(b["label"])}</p>'
-                           f'<div class="track"><div class="fill" style="width:{100 * b["amount"] / top:.1f}%"></div>{limit}</div>'
-                           f'<p class="val">{inline(b.get("value") or "${:,.0f}".format(b["amount"]))}</p></div>' for b in v["bars"])
-            return f'<figure class="vis bars">{title}{bars}</figure>'
-        if kind == "timeline":
-            top = max(p["amount"] for p in v["points"]) or 1
-            points = "".join(f'<div class="pt tone-{esc(p.get("tone", "plain"))}"><div class="col" style="height:{max(8, 64 * p["amount"] / top):.0f}px"></div>'
-                             f'<p>{inline(p["label"])}</p></div>' for p in v["points"])
-            legend = "".join(f'<span class="key tone-{esc(k["tone"])}">{inline(k["label"])}</span>' for k in v.get("legend", []))
-            return f'<figure class="vis timeline">{title}<div class="pts">{points}</div><p class="legend">{legend}</p></figure>'
-        if kind == "mock":
-            rows = "".join(f'<div class="mrow tone-{esc(r.get("tone", "plain"))}">{inline(r["text"])}'
-                           + (f'<span class="note">{inline(r["note"])}</span>' if r.get("note") else "") + "</div>" for r in v["rows"])
-            return f'<figure class="vis mock">{title}<div class="screen">{rows}</div></figure>'
-        self.warnings.append(f"{where}.visual has unknown kind '{kind}'")
-        return ""
+        return code_figure(ref["path"], ref["start"], ref["lines"], anchor)
 
     def real_link(self, link, where):
         if not link:
@@ -877,9 +906,8 @@ class Tour:
         template = (HERE / "tour.html").read_text()
         data = {"repo": self.meta["repo"], "pr": self.meta["number"], "head": self.meta["headRefOid"],
                 "chapters": [{"key": c["key"], "minutes": c["minutes"]} for c in self.chapters], "code": self.code_bundle()}
-        payload = json.dumps(data).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
         before, after = template.split("<!--BODY-->")
-        return before.replace("<!--TITLE-->", esc(title)) + body + after.replace("/*DATA*/", payload)
+        return before.replace("<!--TITLE-->", esc(title)) + body + after.replace("/*DATA*/", script_json(data))
 
     def heading(self):
         m = self.meta
@@ -1274,7 +1302,7 @@ def history(meta, files, paths):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("hunks", "history", "build", "review") or (argv[0] in ("build", "review") and len(argv) != 4):
+    if len(argv) < 2 or argv[0] not in ("hunks", "history", "build", "review") or (argv[0] == "build" and len(argv) != 4) or (argv[0] == "review" and len(argv) not in (4, 5)):
         raise SystemExit(__doc__)
     meta = pr_meta(argv[1])
     files = load_diff(meta)
@@ -1287,7 +1315,7 @@ def main(argv):
     if argv[0] == "review":
         review_path, out = Path(argv[2]), Path(argv[3])
         tour = Tour(meta, files, {"review": review_path.name}, review_path.parent, walk=False)
-        page = tour.review_html()
+        page = tour.review_html(*argv[4:])
         out.write_text(page)
         print(f"Wrote {out} ({len(page) // 1024} KB) from head {meta['headRefOid'][:10]}")
         for warning in dict.fromkeys(tour.warnings):
