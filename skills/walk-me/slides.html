@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><!--TITLE--></title>
+<style>
+:root {
+  --s-ink: var(--foreground, #1d2433); --s-ink-2: var(--muted-foreground, #5b6475); --s-line: var(--border, #e3e6ec);
+  --s-card: var(--card, #ffffff); --s-sunken: var(--surface-recessed, #f4f6f9); --s-accent: var(--brand, #2f5bea);
+  --s-risk: var(--destructive-text, #c2410c); --s-warn: var(--warning-text, #a16207); --s-ok: var(--success, #15803d);
+  --s-radius: var(--radius, 12px); --s-font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --s-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+html, body { margin: 0; background: transparent; color: var(--s-ink); font: 15px/1.5 var(--s-font); }
+[hidden] { display: none !important; }
+.deck { max-width: 720px; margin: 0 auto; padding: 4px 0 8px; }
+.eyebrow { margin: 0 0 10px; font-size: 12px; color: var(--s-ink-2); }
+.eyebrow a { color: inherit; }
+.slide { background: var(--s-card); border: 1px solid var(--s-line); border-radius: var(--s-radius); padding: 22px 22px 18px; min-height: 300px;
+  display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
+.kicker { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--s-ink-2); }
+.kicker .tier { color: var(--s-accent); }
+.slide.tier-risk .kicker .tier, .slide.tier-breaking .kicker .tier, .slide.tier-security .kicker .tier { color: var(--s-risk); }
+.slide.tier-question .kicker .tier { color: var(--s-warn); }
+.slide.tier-nit .kicker .tier { color: var(--s-ink-2); }
+h2 { margin: 0; font-size: 22px; line-height: 1.3; }
+.says { margin: 0; font-size: 16px; }
+.analogy { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--s-sunken); font-size: 15px; }
+.analogy::before { content: "💡 "; }
+.row { margin: 0; font-size: 15px; }
+.row b { display: inline-block; min-width: 72px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--s-ink-2); }
+.items { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 16px; }
+.actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+.actions a { color: var(--s-accent); border: 1px solid var(--s-line); border-radius: 999px; padding: 3px 11px; text-decoration: none; }
+.actions code { font: 12px var(--s-mono); }
+details { font-size: 14px; color: var(--s-ink-2); }
+details ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+code { font: 13px var(--s-mono); background: var(--s-sunken); padding: 1px 4px; border-radius: 4px; }
+.nav { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.nav button { font: 500 14px var(--s-font); color: var(--s-ink); background: var(--s-card); border: 1px solid var(--s-line); border-radius: 999px; padding: 6px 16px; cursor: pointer; }
+.nav button:disabled { opacity: .4; cursor: default; }
+.dots { display: flex; gap: 6px; flex: 1; justify-content: center; flex-wrap: wrap; }
+.dots button { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 0; background: var(--s-line); cursor: pointer; }
+.dots button[aria-current="true"] { background: var(--s-accent); }
+.count { font-size: 12px; color: var(--s-ink-2); min-width: 44px; text-align: right; }
+@media (max-width: 480px) { .slide { padding: 18px 16px 14px; } h2 { font-size: 19px; } }
+</style>
+</head>
+<body>
+<div class="deck">
+<!--BODY-->
+<div class="nav"><button type="button" id="back">Back</button><div class="dots" id="dots"></div><button type="button" id="next">Next</button><span class="count" id="count"></span></div>
+</div>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll(".slide")];
+  const dots = document.getElementById("dots");
+  let at = 0;
+  slides.forEach((_, i) => {
+    const dot = document.createElement("button");
+    dot.type = "button"; dot.setAttribute("aria-label", `Slide ${i + 1}`);
+    dot.addEventListener("click", () => show(i));
+    dots.appendChild(dot);
+  });
+  function show(i) {
+    at = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, n) => s.hidden = n !== at);
+    [...dots.children].forEach((d, n) => d.setAttribute("aria-current", String(n === at)));
+    document.getElementById("back").disabled = at === 0;
+    document.getElementById("next").disabled = at === slides.length - 1;
+    document.getElementById("count").textContent = `${at + 1} / ${slides.length}`;
+  }
+  document.getElementById("back").addEventListener("click", () => show(at - 1));
+  document.getElementById("next").addEventListener("click", () => show(at + 1));
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") show(at + 1);
+    if (e.key === "ArrowLeft") show(at - 1);
+  });
+  show(0);
+})();
+</script>
+</body>
+</html>

@@ -46,7 +46,10 @@ QUOTE_LINES = 6
 CONCERN_STATUSES = {"unproven": "Unproven", "proved": "Proved", "dropped": "Dropped"}
 LENS_NAMES = {"what-breaks": "What breaks", "design": "Design"}
 DIGEST_LIMITS = {"what": 20, "fix": 10}
-LESSON_LIMITS = {"pitch": 15, "steps": 15, "says": 12, "example": 15}
+LESSON_LIMITS = {"pitch": 15, "steps": 10, "says": 12, "example": 12}
+# A review finding is one bite: each part fits on a line
+FINDING_LIMITS = {"what": 12, "example": 12, "fix": 6, "stake": 8}
+SLIDE_SAYS_LIMIT = 36
 # A Real example button links only to a host listed in link_hosts.txt beside this script, so a link planted in the change under review cannot reach the page
 HOSTS_FILE = Path(__file__).with_name("link_hosts.txt")
 ADMIN_HOSTS = tuple(HOSTS_FILE.read_text().split()) if HOSTS_FILE.exists() else ()
@@ -698,9 +701,62 @@ class Tour:
         return self.page(self.plan.get("title") or f"#{self.meta['number']} walkthrough", body)
 
     def review_html(self):
-        body = (f'<header class="masthead">{self.heading()}</header>'
-                f'<main>{self.lesson_section()}{self.review_section()}{self.footer()}</main>')
-        return self.page(f"PR {self.meta['number']} review", body)
+        """review-it's review as a slideshow: the story first, for a reader with no context, then one slide per finding."""
+        review = self.review or {}
+        slides = [self.slide(s, f"story[{i}]") for i, s in enumerate(review.get("story", []))]
+        findings = review.get("findings", [])
+        for i, f in enumerate(findings):
+            for key, limit in FINDING_LIMITS.items():
+                if len(str(f.get(key, "")).split()) > limit:
+                    self.warnings.append(f"findings[{i}].{key} is over {limit} words")
+            slides.append(self.slide({
+                "kicker": f'<span class="tier">{esc(f["tier"])}</span> · {i + 1} of {len(findings)}',
+                "title": f["what"], "says": f.get("why"), "analogy": f.get("analogy"),
+                "rows": [("Example", f.get("example")), ("Fix", f.get("fix")), ("At stake", f.get("stake"))],
+                "at": f.get("at"), "link": f.get("link"), "tier": f["tier"]}, f"findings[{i}]", kicker_html=True))
+        if review.get("questions"):
+            slides.append(self.slide({"kicker": "Still waiting on the author", "title": review.get("questionsTitle", "Open questions"),
+                                      "items": [q["question"] for q in review["questions"]]}, "questions"))
+        verdict = review.get("verdict")
+        if verdict:
+            checked = review.get("clean", []) + [{"checked": f'Dropped: {d["what"]}. {d.get("why", "")}'} for d in review.get("dropped", [])]
+            folded = (f'<details><summary>What was checked and found fine ({len(checked)})</summary><ul>'
+                      + "".join(f'<li>{inline(c["checked"])}</li>' for c in checked) + "</ul>"
+                      + (f'<p>Track record: {inline(review["score"])}</p>' if review.get("score") else "") + "</details>") if checked else ""
+            slides.append(self.slide({"kicker": "Verdict", **verdict}, "verdict", extra=folded))
+        m = self.meta
+        body = (f'<p class="eyebrow"><a href="{esc(m["url"])}">{esc(m["repo"])} #{m["number"]}</a> · {esc(m["author"]["login"])}'
+                f' · built from <code>{m["headRefOid"][:10]}</code></p>' + "".join(slides))
+        template = (HERE / "slides.html").read_text()
+        return template.replace("<!--TITLE-->", esc(f"PR {m['number']} review")).replace("<!--BODY-->", body)
+
+    def slide(self, s, where, kicker_html=False, extra=""):
+        """One bite: a title, at most three short sentences, an everyday comparison, and the evidence links."""
+        if len(str(s.get("says") or "").split()) > SLIDE_SAYS_LIMIT:
+            self.warnings.append(f"{where}.says is over {SLIDE_SAYS_LIMIT} words")
+        if len(s.get("items", [])) > 5:
+            self.warnings.append(f"{where} has more than 5 items")
+        kicker = s.get("kicker", "")
+        rows = "".join(f'<p class="row"><b>{esc(label)}</b> {inline(text)}</p>' for label, text in s.get("rows", []) if text)
+        items = "".join(f"<li>{inline(item)}</li>" for item in s.get("items", []))
+        links = (self.code_link(s["at"]) if s.get("at") else "") + self.real_link(s.get("link"), where)
+        tier = f' tier-{esc(s["tier"].lower())}' if s.get("tier") else ""
+        return (f'<section class="slide{tier}" hidden>'
+                + (f'<p class="kicker">{kicker if kicker_html else esc(kicker)}</p>' if kicker else "")
+                + f'<h2>{inline(s.get("title", ""))}</h2>'
+                + (f'<p class="says">{inline(s["says"])}</p>' if s.get("says") else "")
+                + (f'<p class="analogy">{inline(s["analogy"])}</p>' if s.get("analogy") else "")
+                + (f'<ul class="items">{items}</ul>' if items else "") + rows
+                + (f'<p class="row"><b>Example</b> {inline(s["example"])}</p>' if s.get("example") else "")
+                + extra + (f'<div class="actions">{links}</div>' if links else "") + "</section>")
+
+    def real_link(self, link, where):
+        if not link:
+            return ""
+        if not str(link).startswith(ADMIN_HOSTS):
+            self.warnings.append(f"{where}.link is not an admin link, so it is left off: {link}")
+            return ""
+        return f'<a href="{esc(link)}" target="_blank" rel="noopener noreferrer">Real example ↗</a>'
 
     def lesson_section(self):
         """The digest's lesson: what the change is and how it works, taught before the findings."""
@@ -722,8 +778,8 @@ class Tour:
             f'<div class="ex-block"><p class="ex-title">{title}</p><p>{inline(part.get("what", ""))}</p>'
             + (f'<p class="concept-eg">{inline(part["example"])}</p>' if part.get("example") else "")
             + self.real_example(part.get("link"), f"lesson.{key}") + "</div>"
-            for title, key, part in (("The problem", "problem", lesson.get("problem") or {}),
-                                     ("The solution", "solution", lesson.get("solution") or {})))
+            for title, key, part in (("The problem", "problem", lesson.get("problem")),
+                                     ("The solution", "solution", lesson.get("solution"))) if part)
         flow = "".join(f'<li>{inline(s.get("step", ""))} {self.code_link(s.get("at", ""))}</li>' for s in lesson.get("howItWorks", []))
         ideas = "".join(f'<article class="concept"><h4>{esc(i.get("name", ""))}</h4><p>{inline(i.get("says", ""))}</p>'
                         f'<p class="concept-eg">{inline(i.get("example", ""))}</p>'
@@ -739,13 +795,8 @@ class Tour:
 
     def real_example(self, link, where):
         """The Real example button beside Explain: one production record that shows the point, opened in admin."""
-        if not link:
-            return ""
-        if not str(link).startswith(ADMIN_HOSTS):
-            self.warnings.append(f"{where}.link is not an admin link, so it is left off: {link}")
-            return ""
-        return (f'<div class="card-actions"><a class="real-link" href="{esc(link)}" target="_blank" rel="noopener noreferrer">'
-                f'Real example ↗</a></div>')
+        anchor = self.real_link(link, where)
+        return '<div class="card-actions">' + anchor.replace("<a ", '<a class="real-link" ', 1) + "</div>" if anchor else ""
 
     def code_link(self, at):
         """A link to the line a step happens at, or the bare reference when it cannot be found."""
